@@ -235,6 +235,14 @@ void Aquamarine::CSessionDevice::resolveMatchingRenderNode(udev_device* cardDevi
     // Refs hyprwm/aquamarine#260 (M1/M2 reports), PR #237 (unconditional
     // for non-standard buses, reverted by 8ed71bb), commit 2455556b
     // (last known-good on M-series Asahi per the #260 thread).
+    // omamobile: explicit override, and ignore virtual/faux render nodes (vgem) when counting
+    if (renderNodeFd < 0) {
+        if (const char* explicitNode = getenv("AQ_RENDER_NODE"); explicitNode && *explicitNode) {
+            renderNodeFd = open(explicitNode, O_RDWR | O_CLOEXEC);
+            session->backend->log(AQ_LOG_WARNING, std::format("drm: AQ_RENDER_NODE={} -> fd {}", explicitNode, renderNodeFd));
+        }
+    }
+
     if (renderNodeFd < 0) {
         int              renderDCount = 0;
         udev_list_entry* countEntry   = nullptr;
@@ -245,7 +253,8 @@ void Aquamarine::CSessionDevice::resolveMatchingRenderNode(udev_device* cardDevi
                 continue;
             const auto* devnode = udev_device_get_devnode(dev);
             const auto* devtype = udev_device_get_devtype(dev);
-            if (devnode && devtype && strcmp(devtype, "drm_minor") == 0 && strstr(devnode, "renderD"))
+            const auto* sp = udev_device_get_syspath(dev);
+            if (devnode && devtype && strcmp(devtype, "drm_minor") == 0 && strstr(devnode, "renderD") && !(sp && (strstr(sp, "/devices/faux/") || strstr(sp, "/devices/virtual/"))))
                 ++renderDCount;
             udev_device_unref(dev);
         }
@@ -259,7 +268,8 @@ void Aquamarine::CSessionDevice::resolveMatchingRenderNode(udev_device* cardDevi
                     continue;
                 const auto* fbDevnode = udev_device_get_devnode(fbDev);
                 const auto* fbDevtype = udev_device_get_devtype(fbDev);
-                if (!fbDevnode || !fbDevtype || strcmp(fbDevtype, "drm_minor") != 0 || !strstr(fbDevnode, "renderD")) {
+                const auto* fbSp = udev_device_get_syspath(fbDev);
+                if (!fbDevnode || !fbDevtype || strcmp(fbDevtype, "drm_minor") != 0 || !strstr(fbDevnode, "renderD") || (fbSp && (strstr(fbSp, "/devices/faux/") || strstr(fbSp, "/devices/virtual/")))) {
                     udev_device_unref(fbDev);
                     continue;
                 }
